@@ -8,7 +8,6 @@
   <meta name="theme-color" content="#1e293b" />
   <link rel="icon" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
   <style>
     :root {
@@ -669,8 +668,8 @@
       <select id="kwSelect" class="kw-select"></select>
     </div>
     <div class="tabs">
-      <button class="tab-btn active" id="tabPlan" onclick="switchTab('plan')">Planen</button>
-      <button class="tab-btn" id="tabOverview" onclick="switchTab('overview')">Übersicht</button>
+      <button class="tab-btn" id="tabPlan" onclick="switchTab('plan')">Planen</button>
+      <button class="tab-btn active" id="tabOverview" onclick="switchTab('overview')">Übersicht</button>
     </div>
   </div>
 </header>
@@ -687,12 +686,12 @@
   </div>
 
   <!-- VIEW: PLANEN -->
-  <section id="viewPlan">
+  <section id="viewPlan" class="hidden">
     <div class="days-grid" id="daysGrid"></div>
   </section>
 
   <!-- VIEW: ÜBERSICHT -->
-  <section id="viewOverview" class="hidden">
+  <section id="viewOverview">
     <div class="overview-actions">
       <div class="legend">
         <span class="legend-item"><span class="swatch marco"></span> Marco</span>
@@ -702,9 +701,6 @@
       <div class="action-group">
         <button class="sync-btn" onclick="syncFromCloud(true)">🔄 Aktualisieren</button>
         <button class="save-btn" onclick="syncToCloud(true)">💾 Speichern</button>
-        <button class="export-btn" onclick="downloadPDF()">
-          <span>📄 PDF Export</span>
-        </button>
         <button class="export-btn jpg-btn" onclick="downloadJPG()">
           <span>🖼️ jpg Export</span>
         </button>
@@ -768,9 +764,11 @@
   const OPTIONS = ["tbd.", "Julia", "Marco"];
   const STORAGE_KEY = "wochenplan_julia_marco_v1";
   const CLOUD_CFG_KEY = "wochenplan_jsonbin_cfg_v1";
+  const TAB_STORAGE_KEY = "wochenplan_active_tab_v1";
 
   let state = loadLocalState();
   let cloudCfg = loadCloudConfig();
+  let activeTab = loadSavedTab();
   let availableWeeks = [];
   let selectedWeekId = "";
 
@@ -796,6 +794,21 @@
     } catch (e) {
       return null;
     }
+  }
+
+  function loadSavedTab() {
+    try {
+      const saved = sessionStorage.getItem(TAB_STORAGE_KEY);
+      return (saved === "plan" || saved === "overview") ? saved : "overview";
+    } catch (e) {
+      return "overview";
+    }
+  }
+
+  function saveCurrentTab(tab) {
+    try {
+      sessionStorage.setItem(TAB_STORAGE_KEY, tab);
+    } catch (e) {}
   }
 
   function openSetupModal() {
@@ -882,7 +895,6 @@
       const data = await res.json();
       const record = data.record || {};
 
-      // Falls es nur der initiale Start-Platzhalter {"test": "start"} ist, nicht überschreiben
       if (!(Object.keys(record).length === 1 && record.test === "start")) {
         state = record;
         saveLocalState();
@@ -999,8 +1011,8 @@
       select.appendChild(opt);
     });
 
-    const defaultWeek = availableWeeks.find(w => w.offset === 1) || availableWeeks[2];
-    selectedWeekId = defaultWeek.id;
+    const currentWeek = availableWeeks.find(w => w.offset === 0) || availableWeeks[2];
+    selectedWeekId = currentWeek.id;
     select.value = selectedWeekId;
 
     select.addEventListener("change", (e) => {
@@ -1158,13 +1170,18 @@
     `;
   }
 
-  function switchTab(tab) {
+  function switchTab(tab, shouldSave = true) {
+    activeTab = (tab === "plan") ? "plan" : "overview";
+    if (shouldSave) {
+      saveCurrentTab(activeTab);
+    }
+
     const viewPlan = document.getElementById("viewPlan");
     const viewOverview = document.getElementById("viewOverview");
     const tabPlan = document.getElementById("tabPlan");
     const tabOverview = document.getElementById("tabOverview");
 
-    if (tab === "plan") {
+    if (activeTab === "plan") {
       viewPlan.classList.remove("hidden");
       viewOverview.classList.add("hidden");
       tabPlan.classList.add("active");
@@ -1175,48 +1192,6 @@
       tabPlan.classList.remove("active");
       tabOverview.classList.add("active");
       renderOverview();
-    }
-  }
-
-  function downloadPDF() {
-    const weekObj = availableWeeks.find(w => w.id === selectedWeekId);
-    const element = document.getElementById("exportArea");
-    const filename = `Wochenplan_KW${weekObj.week}_${weekObj.year}.pdf`;
-
-    if (typeof html2pdf !== "undefined") {
-      const prevScrollLeft = element.scrollLeft;
-      element.scrollLeft = 0;
-      element.classList.add("export-mode");
-
-      const opt = {
-        margin: [6, 6, 6, 6],
-        filename: filename,
-        image: { type: "jpeg", quality: 0.98 },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: 1100
-        },
-        jsPDF: { unit: "mm", format: "a4", orientation: "landscape" },
-        pagebreak: { mode: ["avoid-all"] }
-      };
-
-      html2pdf()
-        .set(opt)
-        .from(element)
-        .save()
-        .then(() => {
-          element.classList.remove("export-mode");
-          element.scrollLeft = prevScrollLeft;
-        })
-        .catch(() => {
-          element.classList.remove("export-mode");
-          element.scrollLeft = prevScrollLeft;
-        });
-    } else {
-      window.print();
     }
   }
 
@@ -1270,8 +1245,21 @@
     navigator.serviceWorker.register("sw.js").catch(() => {});
   }
 
+  try {
+    sessionStorage.removeItem(TAB_STORAGE_KEY);
+  } catch (e) {}
+  activeTab = "overview";
+
   initWeeks();
+  switchTab("overview", false);
   renderAll();
+
+  window.addEventListener("resize", () => {
+    renderStats();
+    if (activeTab === "overview") {
+      renderOverview();
+    }
+  });
 
   if (cloudCfg && cloudCfg.binId) {
     syncFromCloud(false);
