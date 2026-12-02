@@ -141,6 +141,11 @@
     }
     .btn-ghost:hover { background: #e2e8f0; color: var(--text); }
 
+    .confirm-actions {
+      display: flex;
+      gap: 10px;
+    }
+
     .auth-error {
       color: #dc2626;
       font-size: 0.82rem;
@@ -758,6 +763,18 @@
   </section>
 </main>
 
+<!-- SICHERHEITSABFRAGE -->
+<div class="modal-overlay hidden" id="confirmModal">
+  <div class="modal-card">
+    <h2>Sicher?</h2>
+    <p id="confirmText"></p>
+    <div class="confirm-actions">
+      <button class="btn-ghost" id="confirmNo">Nein</button>
+      <button class="btn-primary" id="confirmYes">Ja</button>
+    </div>
+  </div>
+</div>
+
 <div class="toast" id="toast">✓ Gespeichert!</div>
 
 <script>
@@ -1074,7 +1091,26 @@
     syncToCloud(false);
   }
 
-  function copyCurrentWeekToNextWeek() {
+  function askConfirm(message) {
+    return new Promise(resolve => {
+      const modal = document.getElementById("confirmModal");
+      const yesBtn = document.getElementById("confirmYes");
+      const noBtn = document.getElementById("confirmNo");
+      document.getElementById("confirmText").textContent = message;
+      modal.classList.remove("hidden");
+
+      const finish = (result) => {
+        modal.classList.add("hidden");
+        yesBtn.onclick = null;
+        noBtn.onclick = null;
+        resolve(result);
+      };
+      yesBtn.onclick = () => finish(true);
+      noBtn.onclick = () => finish(false);
+    });
+  }
+
+  async function copyCurrentWeekToNextWeek() {
     const currentWeek = availableWeeks.find(w => w.offset === 0) || availableWeeks.find(w => w.id === selectedWeekId);
     const nextWeek = availableWeeks.find(w => w.offset === 1);
 
@@ -1082,6 +1118,8 @@
       showToast("⚠️ Folgewoche nicht verfügbar.");
       return;
     }
+
+    if (!(await askConfirm(`Planung aus KW ${currentWeek.week} auf KW ${nextWeek.week} übernehmen? Bestehende Zuweisungen in KW ${nextWeek.week} werden überschrieben.`))) return;
 
     const copiedWeek = {};
     DAYS.forEach(day => {
@@ -1110,8 +1148,8 @@
     }
   }
 
-  function resetCurrentWeek() {
-    if (!confirm("Möchtest du wirklich alle Zuweisungen dieser Kalenderwoche auf 'tbd.' zurücksetzen?")) return;
+  async function resetCurrentWeek() {
+    if (!(await askConfirm("Möchtest du wirklich alle Zuweisungen dieser Kalenderwoche auf 'tbd.' zurücksetzen?"))) return;
     delete state[selectedWeekId];
     renderAll();
     syncToCloud(true);
