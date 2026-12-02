@@ -356,6 +356,41 @@
     }
     .reset-btn:hover { background: #f8fafc; color: var(--text); }
 
+    .plan-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 14px;
+      background: var(--card);
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+
+    .plan-toolbar-info {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .copy-week-btn {
+      background: var(--primary);
+      color: #ffffff;
+      border: none;
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.22);
+      transition: background 0.15s ease;
+    }
+    .copy-week-btn:hover { background: var(--primary-hover); }
+
     /* Planen View */
     .days-grid {
       display: grid;
@@ -687,6 +722,12 @@
 
   <!-- VIEW: PLANEN -->
   <section id="viewPlan" class="hidden">
+    <div class="plan-toolbar">
+      <span class="plan-toolbar-info" id="copyWeekHint">Übernimmt die Verteilung der aktuellen Kalenderwoche auf die Folgewoche.</span>
+      <button class="copy-week-btn" onclick="copyCurrentWeekToNextWeek()">
+        <span>📋 Planung Vorwoche übernehmen</span>
+      </button>
+    </div>
     <div class="days-grid" id="daysGrid"></div>
   </section>
 
@@ -1033,6 +1074,42 @@
     syncToCloud(false);
   }
 
+  function copyCurrentWeekToNextWeek() {
+    const currentWeek = availableWeeks.find(w => w.offset === 0) || availableWeeks.find(w => w.id === selectedWeekId);
+    const nextWeek = availableWeeks.find(w => w.offset === 1);
+
+    if (!currentWeek || !nextWeek) {
+      showToast("⚠️ Folgewoche nicht verfügbar.");
+      return;
+    }
+
+    const copiedWeek = {};
+    DAYS.forEach(day => {
+      const tasks = day.isWeekend ? WEEKEND_TASKS : WEEKDAY_TASKS;
+      copiedWeek[day.key] = {};
+      tasks.forEach(task => {
+        copiedWeek[day.key][task] = getAssignment(currentWeek.id, day.key, task);
+      });
+    });
+
+    state[nextWeek.id] = copiedWeek;
+    selectedWeekId = nextWeek.id;
+    document.getElementById("kwSelect").value = selectedWeekId;
+    renderAll();
+    syncToCloud(true);
+    showToast(`✓ Planung aus KW ${currentWeek.week} auf KW ${nextWeek.week} übernommen!`);
+  }
+
+  function updateCopyWeekHint() {
+    const hintEl = document.getElementById("copyWeekHint");
+    if (!hintEl) return;
+    const currentWeek = availableWeeks.find(w => w.offset === 0);
+    const nextWeek = availableWeeks.find(w => w.offset === 1);
+    if (currentWeek && nextWeek) {
+      hintEl.textContent = `Übernimmt alle Zuweisungen aus KW ${currentWeek.week} (aktuelle Woche) auf KW ${nextWeek.week} (Folgewoche).`;
+    }
+  }
+
   function resetCurrentWeek() {
     if (!confirm("Möchtest du wirklich alle Zuweisungen dieser Kalenderwoche auf 'tbd.' zurücksetzen?")) return;
     delete state[selectedWeekId];
@@ -1041,6 +1118,7 @@
   }
 
   function renderPlanView() {
+    updateCopyWeekHint();
     const grid = document.getElementById("daysGrid");
     grid.innerHTML = "";
     const weekObj = availableWeeks.find(w => w.id === selectedWeekId);
